@@ -1,0 +1,17 @@
+% V2I Noise Profile Specifications
+\begin{table}[htbp]
+\centering
+\caption{V2I communication noise profiles referenced to international standards.}
+\label{tab:noise_profiles}
+\begin{tabular}{lccccc}
+\toprule
+Profile & $\sigma_d$ (m) & $\sigma_t$ (s) & Phase Err. & Pkt. Loss & Standard \\
+\midrule
+Ideal & 0.0 & 0.0 & 0.0\% & 0.0\% & Baseline \\
+ETSI Nominal & 1.5 & 0.2 & 0.5\% & 2.0\% & ETSI ITS-G5 $<$100m \\
+SAE Urban & 3.0 & 0.8 & 2.0\% & 10.0\% & IEEE 802.11p 100--300m \\
+IEEE Degraded & 5.0 & 2.0 & 5.0\% & 20.0\% & IEEE 802.11p 300--500m \\
+Severe & 8.0 & 3.0 & 10.0\% & 30.0\% & Stress test \\
+\bottomrule
+\end{tabular}
+\end{table}

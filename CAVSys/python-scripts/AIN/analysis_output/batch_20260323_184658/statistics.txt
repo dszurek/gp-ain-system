@@ -1,0 +1,107 @@
+========================================================================
+AIN GP-MPC BATCH SIMULATION — STATISTICAL SUMMARY
+========================================================================
+
+Total runs: 35
+Scenarios: 7
+Noise profiles: 5
+
+--- SAFETY ---
+Total red-light violations across all runs: 0
+Min stop distance (across runs with stops): 5.00 m
+Mean min stop distance: 26.17 m
+
+--- COMFORT (ISO 2631-1) BY NOISE PROFILE ---
+  Ideal                 comfort_idx=1.430±0.291  rms_jerk=2.335±0.435 m/s³
+  ETSI Nominal          comfort_idx=1.475±0.276  rms_jerk=4.437±0.695 m/s³
+  SAE Urban             comfort_idx=1.548±0.283  rms_jerk=5.870±1.111 m/s³
+  IEEE Degraded         comfort_idx=1.615±0.257  rms_jerk=6.795±0.851 m/s³
+  Severe                comfort_idx=1.626±0.276  rms_jerk=6.781±1.045 m/s³
+
+--- EFFICIENCY BY NOISE PROFILE ---
+  Ideal                 avg_vel=12.32±2.61 m/s  energy=0.402±0.130 J/m
+  ETSI Nominal          avg_vel=12.29±2.60 m/s  energy=0.409±0.126 J/m
+  SAE Urban             avg_vel=12.26±2.61 m/s  energy=0.413±0.129 J/m
+  IEEE Degraded         avg_vel=12.25±2.59 m/s  energy=0.424±0.130 J/m
+  Severe                avg_vel=12.18±2.57 m/s  energy=0.430±0.133 J/m
+
+--- COMMUNICATION QUALITY ---
+  Ideal                 pkt_loss=4.4%  stale=0.0%
+  ETSI Nominal          pkt_loss=6.4%  stale=3.9%
+  SAE Urban             pkt_loss=13.8%  stale=8.6%
+  IEEE Degraded         pkt_loss=23.1%  stale=12.4%
+  Severe                pkt_loss=33.1%  stale=21.3%
+
+--- PER-SCENARIO SUMMARY (averaged across noise levels) ---
+
+  Red Light Stop:
+    Red-light violations: 0
+    Avg velocity: 14.36 m/s
+    Time at set speed: 49.8%
+    Comfort index: 1.627
+    Energy proxy: 0.443 J/m
+    Velocity RMSE: 8.983 m/s
+
+  GLOSA Advisory:
+    Red-light violations: 0
+    Avg velocity: 14.37 m/s
+    Time at set speed: 59.4%
+    Comfort index: 1.244
+    Energy proxy: 0.273 J/m
+    Velocity RMSE: 9.708 m/s
+
+  Green Cruise:
+    Red-light violations: 0
+    Avg velocity: 12.39 m/s
+    Time at set speed: 46.1%
+    Comfort index: 1.388
+    Energy proxy: 0.338 J/m
+    Velocity RMSE: 11.340 m/s
+
+  Dilemma Zone:
+    Red-light violations: 0
+    Avg velocity: 7.04 m/s
+    Time at set speed: 15.8%
+    Comfort index: 1.442
+    Energy proxy: 0.459 J/m
+    Velocity RMSE: 15.041 m/s
+
+  V2I Blackout:
+    Red-light violations: 0
+    Avg velocity: 13.74 m/s
+    Time at set speed: 49.8%
+    Comfort index: 1.717
+    Energy proxy: 0.448 J/m
+    Velocity RMSE: 9.892 m/s
+
+  Urban Corridor:
+    Red-light violations: 0
+    Avg velocity: 12.98 m/s
+    Time at set speed: 45.7%
+    Comfort index: 1.329
+    Energy proxy: 0.304 J/m
+    Velocity RMSE: 10.721 m/s
+
+  GP Stress Test:
+    Red-light violations: 0
+    Avg velocity: 10.97 m/s
+    Time at set speed: 30.8%
+    Comfort index: 2.024
+    Energy proxy: 0.643 J/m
+    Velocity RMSE: 12.103 m/s
+
+--- DEGRADATION ANALYSIS (Ideal → Severe) ---
+  Red Light Stop        Δcomfort=+0.133  Δvel=+0.36 m/s  Δenergy=-0.036 J/m
+  GLOSA Advisory        Δcomfort=+0.116  Δvel=+0.00 m/s  Δenergy=+0.018 J/m
+  Green Cruise          Δcomfort=+0.246  Δvel=+0.17 m/s  Δenergy=+0.025 J/m
+  Dilemma Zone          Δcomfort=+0.166  Δvel=+0.06 m/s  Δenergy=-0.070 J/m
+  V2I Blackout          Δcomfort=+0.464  Δvel=+0.22 m/s  Δenergy=+0.168 J/m
+  Urban Corridor        Δcomfort=+0.195  Δvel=+0.04 m/s  Δenergy=+0.027 J/m
+  GP Stress Test        Δcomfort=+0.052  Δvel=+0.11 m/s  Δenergy=+0.062 J/m
+
+--- CORRELATION: PACKET LOSS vs KEY METRICS ---
+  packet_loss vs comfort_index_iso2631           r=+0.676  p=0.0000
+  packet_loss vs avg_velocity_ms                 r=-0.065  p=0.7106
+  packet_loss vs energy_proxy_Jpm                r=+0.485  p=0.0032
+  packet_loss vs velocity_rmse_ms                r=+0.060  p=0.7316
+  packet_loss vs rms_jerk_ms3                    r=+0.683  p=0.0000

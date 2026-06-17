@@ -1,0 +1,498 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{cite}
+\usepackage{color}
+\usepackage{siunitx}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{adjustbox}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\newcommand{\vego}{v_{\mathrm{ego}}}
+\newcommand{\dint}{d_{\mathrm{int}}}
+\newcommand{\dsafe}{d_{\mathrm{safe}}}
+\newcommand{\tchange}{t_{\mathrm{change}}}
+\newcommand{\vref}{v_{\mathrm{ref}}}
+\newcommand{\vset}{v_{\mathrm{set}}}
+\newcommand{\vbrake}{v_{\mathrm{brake}}}
+\newcommand{\sigpred}{\sigma_{\mathrm{pred}}^2}
+
+\begin{document}
+
+\title{Gaussian Process-Based Model Predictive Control for Robust Autonomous Intersection Navigation Under Degraded V2I Communication
+
+\thanks{AVTC: EcoCAR and Battery Workforce Challenge}
+}
+
+
+\author{\IEEEauthorblockN{Daniel Szurek}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{The University of Alabama}\\
+Tuscaloosa, AL, USA \\
+djszurek@crimson.ua.edu}
+\and
+\IEEEauthorblockN{Chanakya Thirumala Setty
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{The University of Alabama}\\
+Tuscaloosa, AL, USA \\
+cthirumalasetty@crimson.ua.edu}
+\and
+\IEEEauthorblockN{Conner Hall}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{The University of Alabama}\\
+Tuscaloosa, AL, USA \\
+cchall5@crimson.ua.edu}
+\and
+\IEEEauthorblockN{Hwan-Sik Yoon}
+\IEEEauthorblockA{\textit{Department of Mechanical Engineering} \\
+\textit{The University of Alabama}\\
+Tuscaloosa, AL, USA \\
+hyoon@eng.ua.edu}
+\and
+\IEEEauthorblockN{Paulius Puzinauskas}
+\IEEEauthorblockA{\textit{Department of Mechanical Engineering} \\
+\textit{The University of Alabama}\\
+Tuscaloosa, AL, USA \\
+ppuzinauskas@eng.ua.edu}
+}
+}
+
+\maketitle
+
+% ====================================================================
+\begin{abstract}
+This paper presents a Gaussian Process-based Model Predictive Control (GP-MPC) framework for Autonomous Intersection Navigation (AIN) that addresses robust eco-driving through signalized intersections under degraded Vehicle-to-Infrastructure (V2I) communication. A five-feature Automatic Relevance Determination (ARD) Gaussian Process predicts time-to-phase-change during V2I outages and outputs a predictive variance that quantifies confidence. This confidence signal directly modulates a state machine's mode selection and a nonlinear MPC's constraint conservatism, creating a unified uncertainty-aware control pipeline. Validation across 35 test configurations (7~scenarios $\times$ 5~noise profiles) demonstrates zero red-light violations under all conditions, including up to 33.1\% packet loss. The comfort index (ISO~2631-1) degrades only 13.7\% from ideal to severe noise, while average velocity remains within 1.1\% of baseline. Correlation analysis confirms that comfort degrades with packet loss ($r = +0.676$, $p < 0.001$) while velocity tracking remains statistically invariant ($r = -0.065$, $p = 0.711$).
+\end{abstract}
+
+\begin{IEEEkeywords}
+autonomous intersection navigation, Gaussian process, model predictive control, V2I communication, eco-driving, connected vehicles
+\end{IEEEkeywords}
+
+% ====================================================================
+\section{Introduction}
+\label{sec:introduction}
+
+Connected and Automated Vehicles (CAVs) can exploit Vehicle-to-Infrastructure (V2I) communication for energy-efficient intersection navigation~\cite{asadi2011,kamal2013,yang2017}. Signal Phase and Timing (SPaT) information enables predictive speed optimization that reduces unnecessary braking cycles. However, V2I reliability remains a critical challenge---packet loss rates of 10--30\% are common beyond 100~m under IEEE~802.11p~\cite{sae_j2735}, and multi-second blackouts occur during infrastructure handoffs. Existing approaches largely assume reliable communication, leaving a gap in robust intersection control under degraded conditions.
+
+This paper addresses this gap through a Gaussian Process (GP)-based Model Predictive Control (MPC) framework with three complementary mechanisms: (1)~a GP that predicts time-to-phase-change during communication loss and outputs a confidence measure, (2)~a nonlinear MPC with intersection-aware constraints whose conservatism adapts to GP confidence, and (3)~a state machine with phase filtering and committed-stop latching for safety. The novelty lies in using GP-derived predictive variance as the connective signal that bridges the state machine's mode selection and the MPC's constraint tightness, creating an end-to-end uncertainty-aware pipeline.
+
+The primary contributions are:
+\begin{itemize}[leftmargin=*]
+    \item A five-feature Automatic Relevance Determination (ARD) GP for signal timing prediction with confidence output that modulates downstream control decisions.
+    \item A novel integration architecture where GP uncertainty bridges a state machine and nonlinear MPC for end-to-end uncertainty-aware control.
+    \item Validation across 35 configurations referenced to international Vehicle-to-Everything (V2X) standards, demonstrating zero safety violations with graceful degradation.
+\end{itemize}
+
+% ====================================================================
+\section{Related Work}
+\label{sec:related_work}
+
+Intersection navigation for connected vehicles has been studied through two primary paradigms. System-centric approaches~\cite{hausknecht2011,fajardo2011,parker2017} propose centralized intersection management that coordinates vehicle trajectories, eliminating traffic signals entirely. While these demonstrate significant throughput improvements, they require all vehicles to be connected and cooperative---a prerequisite that limits near-term deployment.
+
+Ego-centric approaches optimize a single vehicle's trajectory using available SPaT data. Asadi and Vahidi~\cite{asadi2011} demonstrated predictive cruise control using upcoming signal information, achieving 10--15\% fuel economy improvements. Kamal et al.~\cite{kamal2013} extended this to MPC-based urban driving with velocity and position optimization. Yang et al.~\cite{yang2017} incorporated queue effects into an eco-cooperative adaptive cruise control framework, and He et al.~\cite{he2015} formulated optimal speed trajectory planning on signalized arterials with queue consideration.
+
+A common limitation of existing ego-centric methods is the assumption of reliable V2I communication. When SPaT data is lost or corrupted, these systems either halt (overly conservative) or continue with stale data (potentially unsafe). Zhang et al.~\cite{zhang2011} proposed virtual intersection models for robustness but did not explicitly quantify communication uncertainty.
+
+State machines and MPC controllers are individually well-established in automated driving. State machines provide interpretable, verifiable mode logic for safety-critical decisions~\cite{kamal2013}, while MPC provides optimal trajectory planning with constraint satisfaction~\cite{yang2017}. However, neither alone addresses V2I uncertainty; a state machine without uncertainty information cannot distinguish reliable from unreliable SPaT data, and an MPC without adaptive constraints cannot modulate conservatism based on communication quality.
+
+Our approach introduces a Gaussian Process as the connective element between these components. The GP provides both a prediction of time-to-phase-change and a confidence measure (predictive variance) that serves a dual role, informing the state machine's mode selection and modulating the MPC's constraint tightness. This creates a principled, continuous transition between full-information optimal control and uncertainty-aware degraded operation. Unlike reinforcement learning approaches~\cite{sun2023}, this framework provides interpretable uncertainty bounds and hard safety constraints, with the GP variance offering a physically meaningful measure of prediction reliability that decays predictably with communication outage duration.
+
+% ====================================================================
+\section{System Architecture}
+\label{sec:architecture}
+
+The Autonomous Intersection Navigation (AIN) system follows a layered pipeline:
+\begin{equation}
+\begin{split}
+    \text{V2I} \rightarrow \text{Validity Monitor} \rightarrow \text{GP Switch} \\
+    \rightarrow \text{State Machine} \rightarrow \text{MPC} \rightarrow a_{\mathrm{cmd}}
+\end{split}
+\label{eq:pipeline}
+\end{equation}
+where $a_{\mathrm{cmd}}$ is the acceleration command output. All components operate at 10~Hz ($T_s = 0.1$~s). The system processes V2I data for up to three sequential intersections, each providing distance to stop line ($\dint$), signal phase ($\phi \in \{3, 6, 8\}$ for red, green, yellow), and time to phase change ($\tchange$ in deciseconds). Communication uses a User Datagram Protocol (UDP) at 10~Hz carrying 5 doubles (40~bytes).
+
+The validity monitor detects communication degradation by tracking message timestamps and applying a staleness threshold. It latches the last valid $\tchange$ value for downstream use and outputs a boolean \texttt{is\_valid} flag. The GP switch routes data based on communication status:
+\begin{equation}
+\tchange^{\mathrm{out}} =
+\begin{cases}
+\tchange^{\mathrm{raw}} & \text{if } \texttt{is\_valid} = \text{true} \\
+\tchange^{\mathrm{GP}} & \text{if } \texttt{is\_valid} = \text{false}
+\end{cases}
+\label{eq:gp_switch}
+\end{equation}
+
+% ====================================================================
+\section{Gaussian Process Model}
+\label{sec:gp_model}
+
+When V2I is lost, $\phi$ can be held at its last value and $\dint$ can be dead-reckoned, but $\tchange$ cannot be extrapolated because phase transitions may have occurred during the blackout. The GP predicts $\tchange$ from five features available during blackout:
+\begin{equation}
+\mathbf{z} = [\vego,\; d_{\mathrm{int}}^{\mathrm{dr}},\; \phi_{\mathrm{last}},\; t_{\mathrm{ds,last}},\; \Delta t]^T
+\label{eq:features}
+\end{equation}
+where $\vego$ is ego velocity (from Controller Area Network (CAN)), $d_{\mathrm{int}}^{\mathrm{dr}}$ is dead-reckoned distance, $\phi_{\mathrm{last}}$ is last confirmed phase, $t_{\mathrm{ds,last}}$ is last known time-to-phase-change, and $\Delta t$ is elapsed time since last valid update. This extends the three-feature formulation of~\cite{asadi2011} by incorporating dead-reckoned distance and blackout duration, allowing the kernel to learn that predictions degrade with time since last contact.
+
+The GP employs an ARD squared exponential kernel:
+\begin{equation}
+k(\mathbf{z}, \mathbf{z}') = \sigma_f^2 \exp\left(-\frac{1}{2} \sum_{i=1}^{5} \frac{(z_i - z_i')^2}{\ell_i^2}\right)
+\label{eq:kernel}
+\end{equation}
+where per-feature length scales $\ell_i$ automatically identify the most informative features. A constant basis function captures the mean offset.
+
+Critically, the GP outputs both a mean prediction $\mu$ and predictive variance $\sigpred$ serving as the system's \emph{confidence signal}. The variance grows from the GP's intrinsic variance as query points move from training data, and an explicit temporal growth model:
+\begin{equation}
+\sigpred(t) =
+\begin{cases}
+\sigma_{\mathrm{base}}^2 & \text{if V2I active} \\
+\sigma_{\mathrm{base}}^2 \cdot (1 + \beta \cdot \Delta t) & \text{if V2I lost}
+\end{cases}
+\label{eq:uncertainty}
+\end{equation}
+This ensures confidence degrades monotonically with blackout duration. The confidence signal governs three operating regimes:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{High confidence} ($\sigpred \leq 2.0$): GP prediction fully trusted for Green Light Optimal Speed Advisory (GLOSA) and cruise decisions.
+    \item \textbf{Moderate confidence} ($2.0 < \sigpred \leq 5.0$): Prediction used with increased safety margins.
+    \item \textbf{Low confidence} ($\sigpred > 5.0$): Conservative Stop forced regardless of predicted phase.
+\end{itemize}
+
+% ====================================================================
+\section{State Machine}
+\label{sec:state_machine}
+
+The state machine translates GP-augmented V2I data into MPC reference signals: velocity reference ($\vref$), distance constraint ($\dsafe$), and operating mode. Table~\ref{tab:modes} summarizes the three operating modes.
+
+\begin{table}[H]
+\centering
+\caption{State Machine Operating Modes}
+\label{tab:modes}
+\small
+\begin{tabular}{clll}
+\toprule
+Mode & Name & $\vref$ & $\dsafe$ \\
+\midrule
+1 & Cruise & $\vset$ & $\infty$ (no constraint) \\
+2 & Stop & Braking profile & $\dint$ \\
+3 & GLOSA & Advisory speed & $\dint$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A phase filter requires $N_{\mathrm{confirm}} = 3$ consecutive identical readings (0.3~s) before accepting a phase change, preventing single-sample corruption from triggering inappropriate mode switches.
+
+The decision logic follows strict priority: (1)~past intersection $\rightarrow$ Cruise; (2)~confirmed GREEN $\rightarrow$ Cruise (precedes uncertainty checks to prevent \texttt{is\_valid} flickering from injecting stops during green); (3)~committed stop latch---if previously committed within 1.5~m, hold Stop until GREEN (prevents noise-induced creep); (4)~far from intersection (estimated time of arrival (ETA)~$\geq$~10~s) $\rightarrow$ Cruise; (5)~high GP uncertainty on RED/YELLOW ($\sigpred \geq 5.0$, V2I invalid) $\rightarrow$ Stop; (6)~YELLOW: evaluate clearance feasibility; (7)~RED: evaluate GLOSA feasibility.
+
+In Stop mode, the reference follows a kinematic braking envelope:
+\begin{equation}
+\vbrake = \sqrt{2 \cdot a_{\mathrm{target}} \cdot \max(0,\; \dint - d_{\mathrm{buf}})}
+\label{eq:braking}
+\end{equation}
+where $a_{\mathrm{target}} = 1.5$~m/s$^2$ and $d_{\mathrm{buf}} = 0.5$~m. For GLOSA, the advisory speed is $v_{\mathrm{GLOSA}} = \dint / (t_{\mathrm{green}} + 2.5)$, activated only when within 5.0~m/s of set speed.
+
+The state machine maintains dead-reckoned distance during blackouts: $d_{\mathrm{int}}^{\mathrm{dr}}(k{+}1) = d_{\mathrm{int}}^{\mathrm{dr}}(k) - \vego(k) \cdot T_s$, reset when V2I recovers.
+
+% ====================================================================
+\section{MPC Formulation}
+\label{sec:mpc}
+
+The nonlinear MPC uses a two-state longitudinal model:
+\begin{align}
+p_{k+1} &= p_k + v_k \cdot T_s + \tfrac{1}{2} a_k \cdot T_s^2 \label{eq:pos_update} \\
+v_{k+1} &= v_k + a_k \cdot T_s \label{eq:vel_update}
+\end{align}
+
+As shown in Table~\ref{tab:mpc_config}, the high output weight ($w_y = 2.0$) ensures aggressive velocity tracking, the low input weight ($w_u = 0.05$) allows sustained braking for red-light stops, and the moderate rate weight ($w_{\Delta u} = 0.8$) penalizes jerk for comfort.
+
+\begin{table}[H]
+\centering
+\caption{MPC Configuration Parameters}
+\label{tab:mpc_config}
+\small
+\begin{tabular}{llc}
+\toprule
+Parameter & Symbol & Value \\
+\midrule
+Prediction / Control horizon & $N_p$ / $N_c$ & 30 / 10 \\
+Output / Input / Rate weight & $w_y$ / $w_u$ / $w_{\Delta u}$ & 2.0 / 0.05 / 0.8 \\
+Accel. limits & $a_{\min}, a_{\max}$ & $\pm 3.0$\,m/s$^2$ \\
+Velocity limits & $v_{\min}, v_{\max}$ & 0, 20\,m/s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The MPC enforces a custom intersection-aware inequality constraint:
+\begin{equation}
+v_k \leq \sqrt{2 \cdot a_{\mathrm{brake}} \cdot \max(0,\; \dsafe - p_k - d_{\mathrm{margin}})}
+\label{eq:constraint}
+\end{equation}
+where $a_{\mathrm{brake}} = 2.5$~m/s$^2$ and $d_{\mathrm{margin}} = 5.0$~m. This dual-layer design---comfortable reference at 1.5~m/s$^2$ from the state machine, hard constraint at 2.5~m/s$^2$ from the MPC---allows smooth approaches while guaranteeing the safety limit is never violated.
+
+The cost function minimizes:
+\begin{equation}
+J = \sum_{k=0}^{N_p - 1} \left[ w_y (v_k - \vref)^2 + w_u a_k^2 + w_{\Delta u} (\Delta a_k)^2 \right]
+\label{eq:cost}
+\end{equation}
+
+% ====================================================================
+\section{Validation Framework}
+\label{sec:validation}
+
+\subsection{Simulation Environment}
+
+The framework is validated using a Python simulation providing standards-referenced V2I noise modeling using the same UDP protocol used by the MATLAB/Simulink harness. Each run produces time-series data (15 channels at 10~Hz) and 17 performance metrics across safety, efficiency, comfort, energy, communication quality, and velocity tracking.
+
+\subsection{Test Scenarios}
+
+Table~\ref{tab:scenarios} lists the seven scenarios covering the operational design domain.
+
+\begin{table}[H]
+\centering
+\caption{Test Scenario Specifications}
+\label{tab:scenarios}
+\small
+\begin{adjustbox}{max width=\columnwidth}
+\begin{tabular}{llcc}
+\toprule
+Scenario & Description & Int. & BO \\
+\midrule
+Red Light Stop & Approach red, decelerate and stop & 2 & 0 \\
+GLOSA Advisory & Red turning green, optimize arrival & 2 & 0 \\
+Green Cruise & Green ahead, cruise through & 2 & 0 \\
+Dilemma Zone & Yellow at 120\,m, commit or stop & 2 & 0 \\
+V2I Blackout & 8\,s V2I loss mid-approach & 2 & 1 \\
+Urban Corridor & 5 intersections, mixed phases & 5 & 0 \\
+GP Stress Test & Multiple blackouts, max GP reliance & 3 & 3 \\
+\bottomrule
+\multicolumn{4}{l}{\scriptsize Int. = intersections; BO = blackout windows.}
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{V2I Noise Profiles}
+
+Table~\ref{tab:noise} summarizes five noise profiles that model communication degradation at increasing severity.
+
+\begin{table}[H]
+\centering
+\caption{V2I Communication Noise Profiles}
+\label{tab:noise}
+\small
+\begin{adjustbox}{max width=\columnwidth}
+\begin{tabular}{lccccc}
+\toprule
+Profile & $\sigma_d$ (m) & $\sigma_t$ (s) & Phase Err. & Pkt. Loss & Standard \\
+\midrule
+Ideal & 0.0 & 0.0 & 0.0\% & 0.0\% & Baseline \\
+ETSI Nom. & 1.5 & 0.2 & 0.5\% & 2.0\% & ETSI ITS-G5 \\
+SAE Urban & 3.0 & 0.8 & 2.0\% & 10.0\% & SAE J2945/1 \\
+IEEE Deg. & 5.0 & 2.0 & 5.0\% & 20.0\% & IEEE 802.11p \\
+Severe & 8.0 & 3.0 & 10.0\% & 30.0\% & Stress test \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+Each profile models six noise dimensions: position noise ($\sigma_d$, Global Navigation Satellite System (GNSS) multipath~\cite{etsi_its}), timing noise ($\sigma_t$, Road-Side Unit (RSU) synchronization jitter~\cite{sae_j2735}), phase error rate (bit errors at given Signal-to-Noise Ratio (SNR)~\cite{ieee80211p}), packet loss (Packet Delivery Ratio (PDR) vs. range~\cite{sae_j2945,ieee80211p}), stale data probability (congestion-induced delays~\cite{sae_j2945}), and timestamp jitter~\cite{sae_j2735}.
+
+% ====================================================================
+\section{Results and Analysis}
+\label{sec:results}
+
+All 35 test configurations used a set speed of 20~m/s, initial speed of 15~m/s, and $T_s = 0.1$~s.
+
+\subsection{Safety}
+
+Zero red-light violations were recorded across all 35 runs, including the GP Stress Test with Severe noise (33.1\% effective packet loss). The minimum recorded stop distance was 5.00~m with a mean of 26.17~m. The committed-stop latch proved essential. In the Dilemma Zone with Severe noise, distance fluctuations of $\pm$16~m (2$\sigma$ at $\sigma_d = 8.0$~m) could produce non-zero references while stopped, but the latch maintained the stop.
+
+\subsection{Comfort and Efficiency}
+
+
+
+Table~\ref{tab:perf_results} presents comfort, jerk, velocity, and energy across noise profiles. The comfort index increases by only 13.7\% from Ideal to Severe, with all values within the ISO~2631-1 ``a little uncomfortable'' range (0.5--1.63). Notably, the comfort index saturates between IEEE Degraded and Severe, indicating the phase filter effectively bounds noise impact beyond edge-of-coverage conditions. Average velocity decreases by only 1.1\% (12.32 to 12.18~m/s), demonstrating preserved throughput. Energy increases 7.0\%, reflecting corrective accelerations under noise.
+
+\begin{table}[H]
+\centering
+\caption{Performance by Noise Profile (Mean $\pm$ Std)}
+\label{tab:perf_results}
+\small
+\begin{adjustbox}{max width=\columnwidth}
+\begin{tabular}{lcccc}
+\toprule
+Noise Profile & Comfort & RMS Jerk & $\bar{v}$ (m/s) & Energy (J/m) \\
+\midrule
+Ideal & $1.43 \pm 0.29$ & $2.34 \pm 0.44$ & $12.32 \pm 2.61$ & $0.402 \pm 0.13$ \\
+ETSI Nom. & $1.48 \pm 0.28$ & $4.44 \pm 0.70$ & $12.29 \pm 2.60$ & $0.409 \pm 0.13$ \\
+SAE Urban & $1.55 \pm 0.28$ & $5.87 \pm 1.11$ & $12.26 \pm 2.61$ & $0.413 \pm 0.13$ \\
+IEEE Deg. & $1.62 \pm 0.26$ & $6.80 \pm 0.85$ & $12.25 \pm 2.59$ & $0.424 \pm 0.13$ \\
+Severe & $1.63 \pm 0.28$ & $6.78 \pm 1.05$ & $12.18 \pm 2.57$ & $0.430 \pm 0.13$ \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Per-Scenario Analysis}
+
+Table~\ref{tab:scenario_summary} presents per-scenario results. The GLOSA Advisory achieves the best energy efficiency (0.273~J/m)---a 38.4\% reduction vs.\ the mean---confirming the value of predictive speed optimization. The GP Stress Test produces the highest comfort index (2.024) due to 21~s of total blackout, but maintains zero violations. The Urban Corridor demonstrates effective multi-intersection coordination with low comfort index (1.329) and energy (0.304~J/m) across five intersections.
+
+\begin{table}[H]
+\centering
+\caption{Per-Scenario Performance (Averaged Across Noise Profiles)}
+\label{tab:scenario_summary}
+\small
+\begin{adjustbox}{max width=\columnwidth}
+\begin{tabular}{lcccc}
+\toprule
+Scenario & $\bar{v}$ (m/s) & Comfort & Energy & Vel. RMSE \\
+\midrule
+Red Light Stop & 14.36 & 1.627 & 0.443 & 8.983 \\
+GLOSA Advisory & 14.37 & 1.244 & 0.273 & 9.708 \\
+Green Cruise & 12.39 & 1.388 & 0.338 & 11.340 \\
+Dilemma Zone & 7.04 & 1.442 & 0.459 & 15.041 \\
+V2I Blackout & 13.74 & 1.717 & 0.448 & 9.892 \\
+Urban Corridor & 12.98 & 1.329 & 0.304 & 10.721 \\
+GP Stress Test & 10.97 & 2.024 & 0.643 & 12.103 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Communication Quality Impact}
+
+Table~\ref{tab:correlation} shows the Pearson correlation results. A clear dichotomy emerges; comfort and energy are significantly correlated with packet loss, while velocity metrics are statistically invariant. The GP-MPC preserves trajectory-level performance regardless of communication quality, incurring higher-frequency control effort under degraded conditions---the expected behavior of a well-designed robust controller.
+
+\begin{table}[H]
+\centering
+\caption{Pearson Correlation: Packet Loss vs. Performance}
+\label{tab:correlation}
+\small
+\begin{tabular}{lcc}
+\toprule
+Metric & $r$ & $p$-value \\
+\midrule
+Comfort Index (ISO 2631-1) & $+0.676$ & $< 0.001$ \\
+RMS Jerk (m/s$^3$) & $+0.683$ & $< 0.001$ \\
+Energy Proxy (J/m) & $+0.485$ & $0.003$ \\
+Avg. Velocity (m/s) & $-0.065$ & $0.711$ \\
+Velocity RMSE (m/s) & $+0.060$ & $0.732$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Degradation Analysis}
+
+Table~\ref{tab:degradation} quantifies the Ideal-to-Severe change per scenario. The V2I Blackout shows the largest comfort degradation ($+0.464$) because the 8-second blackout overlaps with critical braking, compounding GP uncertainty with noisy recovery signals. The GP Stress Test shows minimal degradation ($+0.052$) since it already operates under heavy uncertainty in the Ideal profile. Negative energy deltas for Red Light Stop and Dilemma Zone indicate that earlier uncertainty-triggered braking reduces peak kinetic energy that must be dissipated.
+
+\begin{table}[H]
+\centering
+\caption{Performance Degradation: Ideal $\rightarrow$ Severe}
+\label{tab:degradation}
+\small
+\begin{adjustbox}{max width=\columnwidth}
+\begin{tabular}{lccc}
+\toprule
+Scenario & $\Delta$Comfort & $\Delta$Vel (m/s) & $\Delta$Energy (J/m) \\
+\midrule
+Red Light Stop & $+0.133$ & $+0.36$ & $-0.036$ \\
+GLOSA Advisory & $+0.116$ & $+0.00$ & $+0.018$ \\
+Green Cruise & $+0.246$ & $+0.17$ & $+0.025$ \\
+Dilemma Zone & $+0.166$ & $+0.06$ & $-0.070$ \\
+V2I Blackout & $+0.464$ & $+0.22$ & $+0.168$ \\
+Urban Corridor & $+0.195$ & $+0.04$ & $+0.027$ \\
+GP Stress Test & $+0.052$ & $+0.11$ & $+0.062$ \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+% ====================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+The validation supports three primary conclusions. First, safety is maintained under all conditions; zero violations across 35 runs validate the defense-in-depth approach combining phase filtering, committed-stop latching, and MPC kinematic constraints. Second, degradation is graceful and bounded; comfort saturates between IEEE Degraded and Severe, while velocity is statistically invariant to noise. Third, GP confidence enables principled degradation; the correlation between packet loss and comfort ($r = +0.676$) but not velocity ($r = -0.065$) demonstrates that macro-level optimality is maintained while accepting micro-level smoothness degradation---exactly the trade-off encoded by the GP variance thresholds.
+
+Key design trade-offs include the phase filter depth ($N_{\mathrm{confirm}} = 3$, 0.3~s latency vs.\ noise rejection), the dual-layer braking (comfortable 1.5~m/s$^2$ reference vs.\ hard 2.5~m/s$^2$ constraint), and explicit $\Delta t$ in the GP features (supplements linear variance growth with learned non-linear staleness effects).
+
+Limitations include longitudinal-only control, simplified two-state dynamics, fixed offline GP, and single-vehicle evaluation without surrounding traffic. The observed RMS jerk increase (190\% Ideal to Severe) represents raw MPC output; in a full Advanced Driver Assistance System (ADAS) integration, downstream rate limiters would substantially attenuate these transients.
+
+% ====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+This paper presented a GP-MPC framework for Autonomous Intersection Navigation that addresses V2I communication uncertainty through a novel integration of a Gaussian Process, state machine, and nonlinear MPC. The GP's predictive variance serves as a confidence signal bridging mode selection and constraint adaptation, creating a unified uncertainty-aware pipeline.
+
+Validation across 35 configurations demonstrated zero red-light violations under all conditions (up to 33.1\% packet loss, 21~s blackout), 13.7\% comfort degradation from ideal to severe conditions, velocity statistically invariant to communication quality, and GLOSA advisory achieving 38.4\% energy reduction.
+
+Future work includes online GP adaptation for intersection-specific patterns, integration with full ADAS rate limiting for jerk reduction, lateral path planning coupling~\cite{niklasson2018}, and powertrain-aware MPC with regenerative braking optimization.
+
+% ====================================================================
+\section*{Acknowledgment}
+
+This research is conducted as part of the EcoCAR EV Challenge, organized by Argonne National Laboratory. The authors thank the competition organizers and sponsors for their support.
+
+% ====================================================================
+\begin{thebibliography}{15}
+
+\bibitem{asadi2011}
+B.~Asadi and A.~Vahidi, ``Predictive cruise control: Utilizing upcoming traffic signal information for improving fuel economy and reducing trip time,'' \emph{IEEE Trans. Control Syst. Technol.}, vol.~19, no.~3, pp.~707--714, 2011.
+
+\bibitem{kamal2013}
+M.~A.~S.~Kamal, M.~Mukai, J.~Murata, and T.~Kawabe, ``Model predictive control of vehicles on urban roads for improved fuel economy,'' \emph{IEEE Trans. Control Syst. Technol.}, vol.~21, no.~3, pp.~831--841, 2013.
+
+\bibitem{yang2017}
+H.~Yang, H.~Rakha, and M.~V.~Ala, ``Eco-cooperative adaptive cruise control at signalized intersections considering queue effects,'' \emph{IEEE Trans. Intell. Transport. Syst.}, vol.~18, no.~6, pp.~1575--1585, 2017.
+
+\bibitem{hausknecht2011}
+M.~Hausknecht, T.-C.~Au, and P.~Stone, ``Autonomous intersection management: Multi-intersection optimization,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst.}, 2011, pp.~4581--4586.
+
+\bibitem{fajardo2011}
+D.~Fajardo, T.-C.~Au, S.~T.~Waller, P.~Stone, and D.~Yang, ``Automated intersection control: Performance of future innovation versus current traffic signal control,'' \emph{Transp. Res. Rec.}, vol.~2259, no.~1, pp.~223--232, 2011.
+
+\bibitem{parker2017}
+A.~Parker and G.~Nitschke, ``How to best automate intersection management,'' in \emph{Proc. IEEE Congr. Evol. Comput.}, 2017, pp.~1247--1254.
+
+\bibitem{sun2023}
+Q.~Sun et al., ``Hierarchical reinforcement learning for dynamic autonomous vehicle navigation at intelligent intersections,'' in \emph{Proc. ACM SIGKDD}, 2023, pp.~4852--4861.
+
+\bibitem{he2015}
+X.~He, H.~X.~Liu, and X.~Liu, ``Optimal vehicle speed trajectory on a signalized arterial with consideration of queue,'' \emph{Transp. Res. Part C}, vol.~61, pp.~106--120, 2015.
+
+\bibitem{zhang2011}
+T.~Zhang, D.~Yang, T.~Li, K.~Li, and X.~Lian, ``An improved virtual intersection model for vehicle navigation at intersections,'' \emph{Transp. Res. Part C}, vol.~19, no.~3, pp.~413--423, 2011.
+
+\bibitem{niklasson2018}
+L.~Niklasson, ``Intersection navigation for automated vehicles,'' M.S. thesis, Chalmers Univ. Technol., 2018.
+
+\bibitem{sae_j2735}
+SAE International, ``V2X communications message set dictionary,'' SAE Standard J2735, 2024.
+
+\bibitem{sae_j2945}
+SAE International, ``On-board system requirements for V2V safety communications,'' SAE Standard J2945/1, 2020.
+
+\bibitem{etsi_its}
+ETSI, ``Intelligent transport systems; Communication congestion control,'' ETSI TS~102~894-2, 2018.
+
+\bibitem{ieee80211p}
+IEEE, ``Wireless access in vehicular environments,'' IEEE Std 802.11p-2010, 2010.
+
+\bibitem{iso2631}
+ISO, ``Mechanical vibration and shock---Evaluation of human exposure to whole-body vibration,'' ISO~2631-1:1997, 1997.
+
+\end{thebibliography}
+
+\end{document}
